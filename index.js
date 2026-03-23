@@ -1,5 +1,5 @@
 import { getContext, extension_settings } from "../../../extensions.js";
-import { getRequestHeaders } from "../../../../script.js";
+import { createOrEditCharacter, getRequestHeaders } from "../../../../script.js";
 import { getPresetManager } from "../../../preset-manager.js";
 import { system_prompts } from "../../../sysprompt.js";
 import { updateWorldInfoList } from "../../../world-info.js";
@@ -24,10 +24,7 @@ const DEFAULT_SETTINGS = {
 };
 
 function ensureSettings() {
-  if (
-    !extension_settings[SETTINGS_KEY] ||
-    typeof extension_settings[SETTINGS_KEY] !== "object"
-  ) {
+  if (!extension_settings[SETTINGS_KEY] || typeof extension_settings[SETTINGS_KEY] !== "object") {
     extension_settings[SETTINGS_KEY] = structuredClone(DEFAULT_SETTINGS);
   }
 
@@ -72,9 +69,7 @@ function dataUriToInlineBase64Asset(dataUri) {
     return null;
   }
 
-  const match = dataUri.match(
-    /^data:([^;,]+)?(?:;charset=[^;,]+)?;base64,(.+)$/i,
-  );
+  const match = dataUri.match(/^data:([^;,]+)?(?:;charset=[^;,]+)?;base64,(.+)$/i);
   if (!match) {
     return null;
   }
@@ -98,17 +93,62 @@ function cssUrlToPath(value) {
 function buildCharacterDefinitions(data) {
   const sections = [
     ["Personality", data.personality],
-    ["First Message", data.first_mes],
     ["Example Messages", data.mes_example],
     ["Creator Notes", data.creator_notes],
     ["Post History Instructions", data.post_history_instructions],
-  ].filter(
-    ([, content]) => typeof content === "string" && content.trim().length > 0,
-  );
+  ].filter(([, content]) => typeof content === "string" && content.trim().length > 0);
 
-  return sections
-    .map(([title, content]) => `## ${title}\n${content.trim()}`)
-    .join("\n\n");
+  return sections.map(([title, content]) => `## ${title}\n${content.trim()}`).join("\n\n");
+}
+
+function uniqueNonEmptyStrings(values) {
+  const seen = new Set();
+  const result = [];
+
+  for (const value of values) {
+    if (typeof value !== "string") {
+      continue;
+    }
+
+    const normalized = value.trim();
+    if (!normalized || seen.has(normalized)) {
+      continue;
+    }
+
+    seen.add(normalized);
+    result.push(normalized);
+  }
+
+  return result;
+}
+
+function buildSceneFromStData(data, exportTime) {
+  const openings = uniqueNonEmptyStrings([
+    data.first_mes || "",
+    ...(Array.isArray(data.alternate_greetings) ? data.alternate_greetings : []),
+  ]);
+
+  if (openings.length === 0) {
+    return null;
+  }
+
+  const [content, ...variants] = openings;
+  const scene = {
+    id: "default-scene",
+    content,
+    createdAt: exportTime,
+    selectedVariant: 0,
+  };
+
+  if (variants.length > 0) {
+    scene.variants = variants.map((variantContent, index) => ({
+      id: `scene-variant-${index + 1}`,
+      content: variantContent,
+      createdAt: exportTime + index + 1,
+    }));
+  }
+
+  return scene;
 }
 
 function collectCharacterSources(rawCard) {
@@ -120,9 +160,7 @@ function collectCharacterSources(rawCard) {
   }
 
   if (Array.isArray(extensions?.risuai?.source)) {
-    extensions.risuai.source
-      .filter(Boolean)
-      .forEach((source) => sources.add(source));
+    extensions.risuai.source.filter(Boolean).forEach((source) => sources.add(source));
   }
 
   return Array.from(sources);
@@ -161,9 +199,7 @@ async function fetchCurrentCharacter() {
 }
 
 async function fetchCharacterAvatarDataUri(avatarUrl) {
-  return await urlContentToDataUri(
-    `/characters/${encodeURIComponent(avatarUrl)}`,
-  );
+  return await urlContentToDataUri(`/characters/${encodeURIComponent(avatarUrl)}`);
 }
 
 async function fetchCurrentChatBackgroundDataUri() {
@@ -185,11 +221,7 @@ async function fetchLorebook(name) {
   return await fetchJson("/api/worldinfo/get", { name });
 }
 
-function buildUecCharacterCard(
-  character,
-  avatarDataUri,
-  chatBackgroundDataUri,
-) {
+function buildUecCharacterCard(character, avatarDataUri, chatBackgroundDataUri) {
   const rawCard = isPlainObject(character?.json_data)
     ? character.json_data
     : (() => {
@@ -201,9 +233,17 @@ function buildUecCharacterCard(
       })();
   const data = character?.data ?? rawCard?.data ?? {};
   const exportTime = Date.now();
-  const id = String(
-    character.avatar || character.name || data.name || exportTime,
-  ).replace(/\.png$/i, "");
+  const id = String(character.avatar || character.name || data.name || exportTime).replace(
+    /\.png$/i,
+    "",
+  );
+  const scene = buildSceneFromStData(
+    {
+      first_mes: data.first_mes || character.first_mes || "",
+      alternate_greetings: Array.isArray(data.alternate_greetings) ? data.alternate_greetings : [],
+    },
+    exportTime,
+  );
 
   return {
     schema: { name: "UEC", version: "2.0" },
@@ -216,7 +256,6 @@ function buildUecCharacterCard(
       chatBackground: dataUriToInlineBase64Asset(chatBackgroundDataUri) || null,
       definitions: buildCharacterDefinitions({
         personality: data.personality || character.personality || "",
-        first_mes: data.first_mes || character.first_mes || "",
         mes_example: data.mes_example || character.mes_example || "",
         creator_notes: data.creator_notes || character.creatorcomment || "",
         post_history_instructions: data.post_history_instructions || "",
@@ -226,11 +265,7 @@ function buildUecCharacterCard(
         : Array.isArray(character.tags)
           ? character.tags
           : [],
-      scene: {
-        id: "default-scene",
-        content: data.scenario || character.scenario || "",
-        selectedVariant: 0,
-      },
+      scene,
       systemPrompt: data.system_prompt || "",
       creator: data.creator || "",
       creatorNotes: data.creator_notes || character.creatorcomment || "",
@@ -255,6 +290,7 @@ function buildUecCharacterCard(
         mes_example: data.mes_example || character.mes_example || "",
         creator_notes: data.creator_notes || character.creatorcomment || "",
         post_history_instructions: data.post_history_instructions || "",
+        scenario: data.scenario || character.scenario || "",
         alternate_greetings: Array.isArray(data.alternate_greetings)
           ? data.alternate_greetings
           : [],
@@ -277,50 +313,46 @@ function sortWorldEntries(entries) {
 function buildUscLorebookCard(name, worldInfo) {
   const exportTime = Date.now();
   const entryExtras = {};
-  const payloadEntries = sortWorldEntries(worldInfo.entries).map(
-    (entry, index) => {
-      const entryId = String(entry.uid ?? index);
-      entryExtras[entryId] = {
-        keysecondary: Array.isArray(entry.keysecondary)
-          ? entry.keysecondary
-          : [],
-        position: entry.position ?? 0,
-        addMemo: entry.addMemo ?? true,
-        group: entry.group ?? "",
-        groupOverride: entry.groupOverride ?? false,
-        groupWeight: entry.groupWeight ?? 100,
-        sticky: entry.sticky ?? 0,
-        cooldown: entry.cooldown ?? 0,
-        delay: entry.delay ?? 0,
-        probability: entry.probability ?? 100,
-        depth: entry.depth ?? 4,
-        useProbability: entry.useProbability ?? false,
-        role: entry.role ?? null,
-        vectorized: entry.vectorized ?? false,
-        excludeRecursion: entry.excludeRecursion ?? false,
-        preventRecursion: entry.preventRecursion ?? false,
-        delayUntilRecursion: entry.delayUntilRecursion ?? false,
-        scanDepth: entry.scanDepth ?? null,
-        matchWholeWords: entry.matchWholeWords ?? null,
-        useGroupScoring: entry.useGroupScoring ?? null,
-        automationId: entry.automationId ?? "",
-      };
+  const payloadEntries = sortWorldEntries(worldInfo.entries).map((entry, index) => {
+    const entryId = String(entry.uid ?? index);
+    entryExtras[entryId] = {
+      keysecondary: Array.isArray(entry.keysecondary) ? entry.keysecondary : [],
+      position: entry.position ?? 0,
+      addMemo: entry.addMemo ?? true,
+      group: entry.group ?? "",
+      groupOverride: entry.groupOverride ?? false,
+      groupWeight: entry.groupWeight ?? 100,
+      sticky: entry.sticky ?? 0,
+      cooldown: entry.cooldown ?? 0,
+      delay: entry.delay ?? 0,
+      probability: entry.probability ?? 100,
+      depth: entry.depth ?? 4,
+      useProbability: entry.useProbability ?? false,
+      role: entry.role ?? null,
+      vectorized: entry.vectorized ?? false,
+      excludeRecursion: entry.excludeRecursion ?? false,
+      preventRecursion: entry.preventRecursion ?? false,
+      delayUntilRecursion: entry.delayUntilRecursion ?? false,
+      scanDepth: entry.scanDepth ?? null,
+      matchWholeWords: entry.matchWholeWords ?? null,
+      useGroupScoring: entry.useGroupScoring ?? null,
+      automationId: entry.automationId ?? "",
+    };
 
-      return {
-        id: entryId,
-        title: entry.comment || `Entry ${index + 1}`,
-        enabled: entry.disable !== true,
-        alwaysActive: !!entry.constant,
-        keywords: Array.isArray(entry.key) ? entry.key : [],
-        caseSensitive: entry.caseSensitive ?? false,
-        content: entry.content || "",
-        priority: Number(entry.order ?? 100),
-        displayOrder: Number(entry.displayIndex ?? index),
-        createdAt: exportTime,
-        updatedAt: exportTime,
-      };
-    },
-  );
+    return {
+      id: entryId,
+      title: entry.comment || `Entry ${index + 1}`,
+      enabled: entry.disable !== true,
+      alwaysActive: !!entry.constant,
+      keywords: Array.isArray(entry.key) ? entry.key : [],
+      caseSensitive: entry.caseSensitive ?? false,
+      content: entry.content || "",
+      priority: Number(entry.order ?? 100),
+      displayOrder: Number(entry.displayIndex ?? index),
+      createdAt: exportTime,
+      updatedAt: exportTime,
+    };
+  });
 
   return {
     schema: { name: "USC", version: "1.0" },
@@ -378,87 +410,106 @@ function buildUscSystemPromptCard(prompt) {
   };
 }
 
-function extractScenarioFromUec(payload) {
-  if (
-    isPlainObject(payload.scene) &&
-    typeof payload.scene.content === "string"
-  ) {
-    return payload.scene.content;
+function extractOpeningMessagesFromUec(payload) {
+  const openings = {
+    first_mes: "",
+    alternate_greetings: [],
+  };
+
+  if (isPlainObject(payload.scene)) {
+    const baseContent =
+      typeof payload.scene.content === "string" ? payload.scene.content.trim() : "";
+    const variants = Array.isArray(payload.scene.variants) ? payload.scene.variants : [];
+    const selectedVariant =
+      typeof payload.scene.selectedVariant === "string"
+        ? variants.find((variant) => variant?.id === payload.scene.selectedVariant)
+        : null;
+
+    openings.first_mes =
+      typeof selectedVariant?.content === "string" && selectedVariant.content.trim()
+        ? selectedVariant.content.trim()
+        : baseContent;
+    openings.alternate_greetings = uniqueNonEmptyStrings([
+      selectedVariant ? baseContent : "",
+      ...variants
+        .filter((variant) => variant?.id !== selectedVariant?.id)
+        .map((variant) => variant?.content),
+    ]);
+
+    return openings;
   }
 
   if (Array.isArray(payload.scenes) && payload.scenes.length > 0) {
     const preferred =
-      payload.scenes.find((scene) => scene?.id === payload.defaultSceneId) ||
-      payload.scenes[0];
-    if (typeof preferred?.content === "string") {
-      return preferred.content;
-    }
+      payload.scenes.find((scene) => scene?.id === payload.defaultSceneId) || payload.scenes[0];
+    const selectedVariant =
+      Array.isArray(preferred?.variants) && typeof preferred?.selectedVariantId === "string"
+        ? preferred.variants.find((variant) => variant?.id === preferred.selectedVariantId)
+        : null;
+
+    openings.first_mes =
+      typeof selectedVariant?.content === "string" && selectedVariant.content.trim()
+        ? selectedVariant.content.trim()
+        : typeof preferred?.content === "string"
+          ? preferred.content.trim()
+          : "";
+    openings.alternate_greetings = uniqueNonEmptyStrings([
+      selectedVariant ? preferred?.content : "",
+      ...payload.scenes
+        .filter((scene) => scene?.id !== preferred?.id)
+        .map((scene) => scene?.content),
+      ...(Array.isArray(preferred?.variants)
+        ? preferred.variants
+            .filter((variant) => variant?.id !== selectedVariant?.id)
+            .map((variant) => variant?.content)
+        : []),
+    ]);
   }
 
-  return "";
+  return openings;
 }
 
 function buildStRawCardFromUec(card) {
   const payload = isPlainObject(card?.payload) ? card.payload : {};
   const stExt = getExtensionNamespace(card, "com.sillytavern.character");
-  const rawCard = structuredClone(
-    isPlainObject(stExt.rawCard) ? stExt.rawCard : {},
-  );
-  const definitions =
-    typeof payload.definitions === "string" ? payload.definitions.trim() : "";
+  const rawCard = structuredClone(isPlainObject(stExt.rawCard) ? stExt.rawCard : {});
+  const definitions = typeof payload.definitions === "string" ? payload.definitions.trim() : "";
+  const openings = extractOpeningMessagesFromUec(payload);
 
   rawCard.spec = "chara_card_v2";
   rawCard.spec_version = "2.0";
   rawCard.name = payload.name || rawCard.name || "Imported Character";
   rawCard.description = payload.description || rawCard.description || "";
   rawCard.personality = stExt.personality || rawCard.personality || "";
-  rawCard.scenario = extractScenarioFromUec(payload) || rawCard.scenario || "";
-  rawCard.first_mes = stExt.first_mes || rawCard.first_mes || "";
+  rawCard.scenario = stExt.scenario || rawCard.scenario || "";
+  rawCard.first_mes = stExt.first_mes || openings.first_mes || rawCard.first_mes || "";
   rawCard.mes_example = stExt.mes_example || rawCard.mes_example || "";
   rawCard.creatorcomment =
-    payload.creatorNotes ||
-    stExt.creator_notes ||
-    rawCard.creatorcomment ||
-    definitions;
-  rawCard.tags = Array.isArray(payload.tags)
-    ? payload.tags
-    : rawCard.tags || [];
+    payload.creatorNotes || stExt.creator_notes || rawCard.creatorcomment || definitions;
+  rawCard.tags = Array.isArray(payload.tags) ? payload.tags : rawCard.tags || [];
 
   rawCard.data = isPlainObject(rawCard.data) ? rawCard.data : {};
   rawCard.data.name = payload.name || rawCard.data.name || rawCard.name;
-  rawCard.data.description =
-    payload.description || rawCard.data.description || "";
-  rawCard.data.personality =
-    stExt.personality || rawCard.data.personality || "";
-  rawCard.data.scenario =
-    extractScenarioFromUec(payload) || rawCard.data.scenario || "";
-  rawCard.data.first_mes = stExt.first_mes || rawCard.data.first_mes || "";
-  rawCard.data.mes_example =
-    stExt.mes_example || rawCard.data.mes_example || "";
+  rawCard.data.description = payload.description || rawCard.data.description || "";
+  rawCard.data.personality = stExt.personality || rawCard.data.personality || "";
+  rawCard.data.scenario = stExt.scenario || rawCard.data.scenario || "";
+  rawCard.data.first_mes = stExt.first_mes || openings.first_mes || rawCard.data.first_mes || "";
+  rawCard.data.mes_example = stExt.mes_example || rawCard.data.mes_example || "";
   rawCard.data.creator_notes =
-    payload.creatorNotes ||
-    stExt.creator_notes ||
-    rawCard.data.creator_notes ||
-    definitions;
-  rawCard.data.system_prompt =
-    payload.systemPrompt || rawCard.data.system_prompt || "";
+    payload.creatorNotes || stExt.creator_notes || rawCard.data.creator_notes || definitions;
+  rawCard.data.system_prompt = payload.systemPrompt || rawCard.data.system_prompt || "";
   rawCard.data.post_history_instructions =
-    stExt.post_history_instructions ||
-    rawCard.data.post_history_instructions ||
-    "";
-  rawCard.data.tags = Array.isArray(payload.tags)
-    ? payload.tags
-    : rawCard.data.tags || [];
+    stExt.post_history_instructions || rawCard.data.post_history_instructions || "";
+  rawCard.data.tags = Array.isArray(payload.tags) ? payload.tags : rawCard.data.tags || [];
   rawCard.data.creator = payload.creator || rawCard.data.creator || "";
   rawCard.data.character_version = rawCard.data.character_version || "";
   rawCard.data.alternate_greetings = Array.isArray(stExt.alternate_greetings)
     ? stExt.alternate_greetings
-    : rawCard.data.alternate_greetings || [];
-  rawCard.data.character_book =
-    payload.characterBook || rawCard.data.character_book || null;
-  rawCard.data.extensions = isPlainObject(rawCard.data.extensions)
-    ? rawCard.data.extensions
-    : {};
+    : openings.alternate_greetings.length > 0
+      ? openings.alternate_greetings
+      : rawCard.data.alternate_greetings || [];
+  rawCard.data.character_book = payload.characterBook || rawCard.data.character_book || null;
+  rawCard.data.extensions = isPlainObject(rawCard.data.extensions) ? rawCard.data.extensions : {};
 
   if (stExt.talkativeness !== undefined && stExt.talkativeness !== null) {
     rawCard.data.extensions.talkativeness = stExt.talkativeness;
@@ -491,12 +542,8 @@ async function avatarPayloadToFile(avatar, fallbackName) {
   } else if (isPlainObject(avatar)) {
     if (avatar.type === "inline_base64" && typeof avatar.data === "string") {
       const mimeType =
-        typeof avatar.mimeType === "string" && avatar.mimeType
-          ? avatar.mimeType
-          : "image/png";
-      const base64 = avatar.data.includes(",")
-        ? avatar.data.split(",").pop()
-        : avatar.data;
+        typeof avatar.mimeType === "string" && avatar.mimeType ? avatar.mimeType : "image/png";
+      const base64 = avatar.data.includes(",") ? avatar.data.split(",").pop() : avatar.data;
       dataUri = `data:${mimeType};base64,${base64}`;
     }
 
@@ -531,34 +578,16 @@ async function importUecCharacter(card) {
   formData.set("mes_example", rawCard.data?.mes_example || "");
   formData.set("creator_notes", rawCard.data?.creator_notes || "");
   formData.set("system_prompt", rawCard.data?.system_prompt || "");
-  formData.set(
-    "post_history_instructions",
-    rawCard.data?.post_history_instructions || "",
-  );
-  formData.set(
-    "tags",
-    Array.isArray(payload.tags) ? payload.tags.join(", ") : "",
-  );
+  formData.set("post_history_instructions", rawCard.data?.post_history_instructions || "");
+  formData.set("tags", Array.isArray(payload.tags) ? payload.tags.join(", ") : "");
   formData.set("creator", rawCard.data?.creator || "");
   formData.set("character_version", rawCard.data?.character_version || "");
-  formData.set(
-    "talkativeness",
-    String(rawCard.data?.extensions?.talkativeness ?? 0.5),
-  );
+  formData.set("talkativeness", String(rawCard.data?.extensions?.talkativeness ?? 0.5));
   formData.set("fav", String(!!rawCard.data?.extensions?.fav));
   formData.set("world", rawCard.data?.extensions?.world || "");
-  formData.set(
-    "depth_prompt_prompt",
-    rawCard.data?.extensions?.depth_prompt?.prompt || "",
-  );
-  formData.set(
-    "depth_prompt_depth",
-    String(rawCard.data?.extensions?.depth_prompt?.depth ?? 4),
-  );
-  formData.set(
-    "depth_prompt_role",
-    rawCard.data?.extensions?.depth_prompt?.role || "system",
-  );
+  formData.set("depth_prompt_prompt", rawCard.data?.extensions?.depth_prompt?.prompt || "");
+  formData.set("depth_prompt_depth", String(rawCard.data?.extensions?.depth_prompt?.depth ?? 4));
+  formData.set("depth_prompt_role", rawCard.data?.extensions?.depth_prompt?.role || "system");
   formData.set("extensions", JSON.stringify(rawCard.data?.extensions || {}));
   formData.set("json_data", JSON.stringify(rawCard));
 
@@ -578,10 +607,7 @@ async function importUecCharacter(card) {
       "SeedVault: failed to load avatar from UEC, falling back to default avatar.",
       error,
     );
-    toastr.warning(
-      t`Avatar import failed, using the default avatar instead.`,
-      t`SeedVault`,
-    );
+    toastr.warning(t`Avatar import failed, using the default avatar instead.`, t`SeedVault`);
   }
 
   const response = await fetch("/api/characters/create", {
@@ -625,8 +651,7 @@ async function applyImportedChatBackground(chatBackground) {
   const imageDataUri = await getBase64Async(file);
   const base64Data = imageDataUri.split(",")[1];
   const extension = getFileExtension(file);
-  const subFolder =
-    context.characters?.[context.characterId]?.name || "SeedVault";
+  const subFolder = context.characters?.[context.characterId]?.name || "SeedVault";
   const imagePath = await saveBase64AsFile(
     base64Data,
     subFolder,
@@ -652,10 +677,7 @@ function buildWorldInfoFromUsc(card) {
   const payload = isPlainObject(card?.payload) ? card.payload : {};
   const stExt = getExtensionNamespace(card, "com.sillytavern.worldinfo");
 
-  if (
-    isPlainObject(stExt.originalData) &&
-    isPlainObject(stExt.originalData.entries)
-  ) {
+  if (isPlainObject(stExt.originalData) && isPlainObject(stExt.originalData.entries)) {
     return stExt.originalData;
   }
 
@@ -665,9 +687,7 @@ function buildWorldInfoFromUsc(card) {
 
   entries.forEach((entry, index) => {
     const entryId = String(entry.id ?? index);
-    const extra = isPlainObject(entryExtras[entryId])
-      ? entryExtras[entryId]
-      : {};
+    const extra = isPlainObject(entryExtras[entryId]) ? entryExtras[entryId] : {};
 
     output.entries[String(index)] = {
       uid: Number.isFinite(Number(entry.id)) ? Number(entry.id) : index,
@@ -730,9 +750,7 @@ async function importUscLorebook(card) {
 async function importUscSystemPrompt(card) {
   const payload = isPlainObject(card?.payload) ? card.payload : {};
   const stExt = getExtensionNamespace(card, "com.sillytavern.sysprompt");
-  const rawPreset = isPlainObject(stExt.rawPreset)
-    ? structuredClone(stExt.rawPreset)
-    : {};
+  const rawPreset = isPlainObject(stExt.rawPreset) ? structuredClone(stExt.rawPreset) : {};
   const name = payload.name || payload.id || `Imported Prompt ${Date.now()}`;
   const preset = {
     ...rawPreset,
@@ -789,16 +807,18 @@ async function exportCurrentCharacter() {
     ? await fetchCharacterAvatarDataUri(character.avatar)
     : null;
   const chatBackgroundDataUri = await fetchCurrentChatBackgroundDataUri();
-  const card = buildUecCharacterCard(
-    character,
-    avatarDataUri,
-    chatBackgroundDataUri,
-  );
-  download(
-    JSON.stringify(card, null, 2),
-    `${slugify(card.payload.name)}.uec`,
-    "application/json",
-  );
+  const card = buildUecCharacterCard(character, avatarDataUri, chatBackgroundDataUri);
+  download(JSON.stringify(card, null, 2), `${slugify(card.payload.name)}.uec`, "application/json");
+}
+
+async function exportCurrentCharacterFromMenu(event) {
+  event.preventDefault();
+  event.stopPropagation();
+
+  $("#export_format_popup").hide();
+
+  await createOrEditCharacter();
+  await exportCurrentCharacter();
 }
 
 async function exportSelectedLorebook() {
@@ -809,11 +829,7 @@ async function exportSelectedLorebook() {
 
   const worldInfo = await fetchLorebook(name);
   const card = buildUscLorebookCard(name, worldInfo);
-  download(
-    JSON.stringify(card, null, 2),
-    `${slugify(name)}.usc`,
-    "application/json",
-  );
+  download(JSON.stringify(card, null, 2), `${slugify(name)}.usc`, "application/json");
 }
 
 async function exportSelectedSystemPrompt() {
@@ -828,11 +844,7 @@ async function exportSelectedSystemPrompt() {
   }
 
   const card = buildUscSystemPromptCard(prompt);
-  download(
-    JSON.stringify(card, null, 2),
-    `${slugify(name)}.usc`,
-    "application/json",
-  );
+  download(JSON.stringify(card, null, 2), `${slugify(name)}.usc`, "application/json");
 }
 
 async function refreshCharacterState() {
@@ -853,10 +865,7 @@ async function refreshLorebookOptions(selectedName) {
   }
 
   const desired = selectedName || settings.lastLorebook;
-  if (
-    desired &&
-    select.find(`option[value="${CSS.escape(desired)}"]`).length > 0
-  ) {
+  if (desired && select.find(`option[value="${CSS.escape(desired)}"]`).length > 0) {
     select.val(desired);
   } else if (items[0]) {
     select.val(items[0].file_id || items[0].name);
@@ -949,8 +958,28 @@ function createSettingsHtml() {
     `;
 }
 
+function ensureCharacterExportMenuItem() {
+  const popup = $("#export_format_popup");
+  if (!popup.length || popup.find('[data-format="uec"]').length > 0) {
+    return;
+  }
+
+  const item = $('<div class="export_format list-group-item" data-format="uec">UEC</div>');
+  item.on("click", async function (event) {
+    try {
+      await exportCurrentCharacterFromMenu(event);
+    } catch (error) {
+      console.error("SeedVault:", error);
+      toastr.error(String(error?.message || error), t`SeedVault`);
+    }
+  });
+
+  popup.append(item);
+}
+
 jQuery(async () => {
   ensureSettings();
+  ensureCharacterExportMenuItem();
 
   if (!document.getElementById("seedvault_settings")) {
     $("#extensions_settings2").append(createSettingsHtml());
@@ -963,9 +992,7 @@ jQuery(async () => {
   bindButton("#seedvault_export_character", exportCurrentCharacter);
   bindButton("#seedvault_refresh_lorebooks", () => refreshLorebookOptions());
   bindButton("#seedvault_export_lorebook", exportSelectedLorebook);
-  bindButton("#seedvault_refresh_sysprompts", () =>
-    refreshSystemPromptOptions(),
-  );
+  bindButton("#seedvault_refresh_sysprompts", () => refreshSystemPromptOptions());
   bindButton("#seedvault_export_sysprompt", exportSelectedSystemPrompt);
 
   $("#seedvault_lorebook_select").on("change", function () {
@@ -976,12 +1003,9 @@ jQuery(async () => {
     getSettings().lastSystemPrompt = String($(this).val() || "");
   });
 
-  $("#seedvault_import_button").on("click", () =>
-    $("#seedvault_import_file").trigger("click"),
-  );
+  $("#seedvault_import_button").on("click", () => $("#seedvault_import_file").trigger("click"));
   $("#seedvault_import_file").on("change", async function (event) {
-    const file =
-      event.target instanceof HTMLInputElement ? event.target.files?.[0] : null;
+    const file = event.target instanceof HTMLInputElement ? event.target.files?.[0] : null;
     if (!file) {
       return;
     }
