@@ -16,7 +16,10 @@ const DEFAULT_SETTINGS = {
 };
 
 function ensureSettings() {
-  if (!extension_settings[SETTINGS_KEY] || typeof extension_settings[SETTINGS_KEY] !== "object") {
+  if (
+    !extension_settings[SETTINGS_KEY] ||
+    typeof extension_settings[SETTINGS_KEY] !== "object"
+  ) {
     extension_settings[SETTINGS_KEY] = structuredClone(DEFAULT_SETTINGS);
   }
 
@@ -61,7 +64,9 @@ function dataUriToInlineBase64Asset(dataUri) {
     return null;
   }
 
-  const match = dataUri.match(/^data:([^;,]+)?(?:;charset=[^;,]+)?;base64,(.+)$/i);
+  const match = dataUri.match(
+    /^data:([^;,]+)?(?:;charset=[^;,]+)?;base64,(.+)$/i,
+  );
   if (!match) {
     return null;
   }
@@ -80,9 +85,13 @@ function buildCharacterDefinitions(data) {
     ["Example Messages", data.mes_example],
     ["Creator Notes", data.creator_notes],
     ["Post History Instructions", data.post_history_instructions],
-  ].filter(([, content]) => typeof content === "string" && content.trim().length > 0);
+  ].filter(
+    ([, content]) => typeof content === "string" && content.trim().length > 0,
+  );
 
-  return sections.map(([title, content]) => `## ${title}\n${content.trim()}`).join("\n\n");
+  return sections
+    .map(([title, content]) => `## ${title}\n${content.trim()}`)
+    .join("\n\n");
 }
 
 function collectCharacterSources(rawCard) {
@@ -94,7 +103,9 @@ function collectCharacterSources(rawCard) {
   }
 
   if (Array.isArray(extensions?.risuai?.source)) {
-    extensions.risuai.source.filter(Boolean).forEach((source) => sources.add(source));
+    extensions.risuai.source
+      .filter(Boolean)
+      .forEach((source) => sources.add(source));
   }
 
   return Array.from(sources);
@@ -133,7 +144,9 @@ async function fetchCurrentCharacter() {
 }
 
 async function fetchCharacterAvatarDataUri(avatarUrl) {
-  return await urlContentToDataUri(`/characters/${encodeURIComponent(avatarUrl)}`);
+  return await urlContentToDataUri(
+    `/characters/${encodeURIComponent(avatarUrl)}`,
+  );
 }
 
 async function fetchLorebookList() {
@@ -156,10 +169,9 @@ function buildUecCharacterCard(character, avatarDataUri) {
       })();
   const data = character?.data ?? rawCard?.data ?? {};
   const exportTime = Date.now();
-  const id = String(character.avatar || character.name || data.name || exportTime).replace(
-    /\.png$/i,
-    "",
-  );
+  const id = String(
+    character.avatar || character.name || data.name || exportTime,
+  ).replace(/\.png$/i, "");
 
   return {
     schema: { name: "UEC", version: "2.0" },
@@ -232,46 +244,50 @@ function sortWorldEntries(entries) {
 function buildUscLorebookCard(name, worldInfo) {
   const exportTime = Date.now();
   const entryExtras = {};
-  const payloadEntries = sortWorldEntries(worldInfo.entries).map((entry, index) => {
-    const entryId = String(entry.uid ?? index);
-    entryExtras[entryId] = {
-      keysecondary: Array.isArray(entry.keysecondary) ? entry.keysecondary : [],
-      position: entry.position ?? 0,
-      addMemo: entry.addMemo ?? true,
-      group: entry.group ?? "",
-      groupOverride: entry.groupOverride ?? false,
-      groupWeight: entry.groupWeight ?? 100,
-      sticky: entry.sticky ?? 0,
-      cooldown: entry.cooldown ?? 0,
-      delay: entry.delay ?? 0,
-      probability: entry.probability ?? 100,
-      depth: entry.depth ?? 4,
-      useProbability: entry.useProbability ?? false,
-      role: entry.role ?? null,
-      vectorized: entry.vectorized ?? false,
-      excludeRecursion: entry.excludeRecursion ?? false,
-      preventRecursion: entry.preventRecursion ?? false,
-      delayUntilRecursion: entry.delayUntilRecursion ?? false,
-      scanDepth: entry.scanDepth ?? null,
-      matchWholeWords: entry.matchWholeWords ?? null,
-      useGroupScoring: entry.useGroupScoring ?? null,
-      automationId: entry.automationId ?? "",
-    };
+  const payloadEntries = sortWorldEntries(worldInfo.entries).map(
+    (entry, index) => {
+      const entryId = String(entry.uid ?? index);
+      entryExtras[entryId] = {
+        keysecondary: Array.isArray(entry.keysecondary)
+          ? entry.keysecondary
+          : [],
+        position: entry.position ?? 0,
+        addMemo: entry.addMemo ?? true,
+        group: entry.group ?? "",
+        groupOverride: entry.groupOverride ?? false,
+        groupWeight: entry.groupWeight ?? 100,
+        sticky: entry.sticky ?? 0,
+        cooldown: entry.cooldown ?? 0,
+        delay: entry.delay ?? 0,
+        probability: entry.probability ?? 100,
+        depth: entry.depth ?? 4,
+        useProbability: entry.useProbability ?? false,
+        role: entry.role ?? null,
+        vectorized: entry.vectorized ?? false,
+        excludeRecursion: entry.excludeRecursion ?? false,
+        preventRecursion: entry.preventRecursion ?? false,
+        delayUntilRecursion: entry.delayUntilRecursion ?? false,
+        scanDepth: entry.scanDepth ?? null,
+        matchWholeWords: entry.matchWholeWords ?? null,
+        useGroupScoring: entry.useGroupScoring ?? null,
+        automationId: entry.automationId ?? "",
+      };
 
-    return {
-      id: entryId,
-      title: entry.comment || `Entry ${index + 1}`,
-      enabled: entry.disable !== true,
-      alwaysActive: !!entry.constant,
-      keywords: Array.isArray(entry.key) ? entry.key : [],
-      caseSensitive: entry.caseSensitive ?? false,
-      content: entry.content || "",
-      priority: Number(entry.order ?? 100),
-      displayOrder: Number(entry.displayIndex ?? index),
-      createdAt: exportTime,
-      updatedAt: exportTime,
-    };
-  });
+      return {
+        id: entryId,
+        title: entry.comment || `Entry ${index + 1}`,
+        enabled: entry.disable !== true,
+        alwaysActive: !!entry.constant,
+        keywords: Array.isArray(entry.key) ? entry.key : [],
+        caseSensitive: entry.caseSensitive ?? false,
+        content: entry.content || "",
+        priority: Number(entry.order ?? 100),
+        displayOrder: Number(entry.displayIndex ?? index),
+        createdAt: exportTime,
+        updatedAt: exportTime,
+      };
+    },
+  );
 
   return {
     schema: { name: "USC", version: "1.0" },
@@ -330,13 +346,17 @@ function buildUscSystemPromptCard(prompt) {
 }
 
 function extractScenarioFromUec(payload) {
-  if (isPlainObject(payload.scene) && typeof payload.scene.content === "string") {
+  if (
+    isPlainObject(payload.scene) &&
+    typeof payload.scene.content === "string"
+  ) {
     return payload.scene.content;
   }
 
   if (Array.isArray(payload.scenes) && payload.scenes.length > 0) {
     const preferred =
-      payload.scenes.find((scene) => scene?.id === payload.defaultSceneId) || payload.scenes[0];
+      payload.scenes.find((scene) => scene?.id === payload.defaultSceneId) ||
+      payload.scenes[0];
     if (typeof preferred?.content === "string") {
       return preferred.content;
     }
@@ -348,8 +368,11 @@ function extractScenarioFromUec(payload) {
 function buildStRawCardFromUec(card) {
   const payload = isPlainObject(card?.payload) ? card.payload : {};
   const stExt = getExtensionNamespace(card, "com.sillytavern.character");
-  const rawCard = structuredClone(isPlainObject(stExt.rawCard) ? stExt.rawCard : {});
-  const definitions = typeof payload.definitions === "string" ? payload.definitions.trim() : "";
+  const rawCard = structuredClone(
+    isPlainObject(stExt.rawCard) ? stExt.rawCard : {},
+  );
+  const definitions =
+    typeof payload.definitions === "string" ? payload.definitions.trim() : "";
 
   rawCard.spec = "chara_card_v2";
   rawCard.spec_version = "2.0";
@@ -360,29 +383,49 @@ function buildStRawCardFromUec(card) {
   rawCard.first_mes = stExt.first_mes || rawCard.first_mes || "";
   rawCard.mes_example = stExt.mes_example || rawCard.mes_example || "";
   rawCard.creatorcomment =
-    payload.creatorNotes || stExt.creator_notes || rawCard.creatorcomment || definitions;
-  rawCard.tags = Array.isArray(payload.tags) ? payload.tags : rawCard.tags || [];
+    payload.creatorNotes ||
+    stExt.creator_notes ||
+    rawCard.creatorcomment ||
+    definitions;
+  rawCard.tags = Array.isArray(payload.tags)
+    ? payload.tags
+    : rawCard.tags || [];
 
   rawCard.data = isPlainObject(rawCard.data) ? rawCard.data : {};
   rawCard.data.name = payload.name || rawCard.data.name || rawCard.name;
-  rawCard.data.description = payload.description || rawCard.data.description || "";
-  rawCard.data.personality = stExt.personality || rawCard.data.personality || "";
-  rawCard.data.scenario = extractScenarioFromUec(payload) || rawCard.data.scenario || "";
+  rawCard.data.description =
+    payload.description || rawCard.data.description || "";
+  rawCard.data.personality =
+    stExt.personality || rawCard.data.personality || "";
+  rawCard.data.scenario =
+    extractScenarioFromUec(payload) || rawCard.data.scenario || "";
   rawCard.data.first_mes = stExt.first_mes || rawCard.data.first_mes || "";
-  rawCard.data.mes_example = stExt.mes_example || rawCard.data.mes_example || "";
+  rawCard.data.mes_example =
+    stExt.mes_example || rawCard.data.mes_example || "";
   rawCard.data.creator_notes =
-    payload.creatorNotes || stExt.creator_notes || rawCard.data.creator_notes || definitions;
-  rawCard.data.system_prompt = payload.systemPrompt || rawCard.data.system_prompt || "";
+    payload.creatorNotes ||
+    stExt.creator_notes ||
+    rawCard.data.creator_notes ||
+    definitions;
+  rawCard.data.system_prompt =
+    payload.systemPrompt || rawCard.data.system_prompt || "";
   rawCard.data.post_history_instructions =
-    stExt.post_history_instructions || rawCard.data.post_history_instructions || "";
-  rawCard.data.tags = Array.isArray(payload.tags) ? payload.tags : rawCard.data.tags || [];
+    stExt.post_history_instructions ||
+    rawCard.data.post_history_instructions ||
+    "";
+  rawCard.data.tags = Array.isArray(payload.tags)
+    ? payload.tags
+    : rawCard.data.tags || [];
   rawCard.data.creator = payload.creator || rawCard.data.creator || "";
   rawCard.data.character_version = rawCard.data.character_version || "";
   rawCard.data.alternate_greetings = Array.isArray(stExt.alternate_greetings)
     ? stExt.alternate_greetings
     : rawCard.data.alternate_greetings || [];
-  rawCard.data.character_book = payload.characterBook || rawCard.data.character_book || null;
-  rawCard.data.extensions = isPlainObject(rawCard.data.extensions) ? rawCard.data.extensions : {};
+  rawCard.data.character_book =
+    payload.characterBook || rawCard.data.character_book || null;
+  rawCard.data.extensions = isPlainObject(rawCard.data.extensions)
+    ? rawCard.data.extensions
+    : {};
 
   if (stExt.talkativeness !== undefined && stExt.talkativeness !== null) {
     rawCard.data.extensions.talkativeness = stExt.talkativeness;
@@ -415,8 +458,12 @@ async function avatarPayloadToFile(avatar, fallbackName) {
   } else if (isPlainObject(avatar)) {
     if (avatar.type === "inline_base64" && typeof avatar.data === "string") {
       const mimeType =
-        typeof avatar.mimeType === "string" && avatar.mimeType ? avatar.mimeType : "image/png";
-      const base64 = avatar.data.includes(",") ? avatar.data.split(",").pop() : avatar.data;
+        typeof avatar.mimeType === "string" && avatar.mimeType
+          ? avatar.mimeType
+          : "image/png";
+      const base64 = avatar.data.includes(",")
+        ? avatar.data.split(",").pop()
+        : avatar.data;
       dataUri = `data:${mimeType};base64,${base64}`;
     }
 
@@ -431,7 +478,9 @@ async function avatarPayloadToFile(avatar, fallbackName) {
 
   const response = await fetch(dataUri);
   const blob = await response.blob();
-  return new File([blob], `${slugify(fallbackName)}.png`, { type: blob.type || "image/png" });
+  return new File([blob], `${slugify(fallbackName)}.png`, {
+    type: blob.type || "image/png",
+  });
 }
 
 async function importUecCharacter(card) {
@@ -449,16 +498,34 @@ async function importUecCharacter(card) {
   formData.set("mes_example", rawCard.data?.mes_example || "");
   formData.set("creator_notes", rawCard.data?.creator_notes || "");
   formData.set("system_prompt", rawCard.data?.system_prompt || "");
-  formData.set("post_history_instructions", rawCard.data?.post_history_instructions || "");
-  formData.set("tags", Array.isArray(payload.tags) ? payload.tags.join(", ") : "");
+  formData.set(
+    "post_history_instructions",
+    rawCard.data?.post_history_instructions || "",
+  );
+  formData.set(
+    "tags",
+    Array.isArray(payload.tags) ? payload.tags.join(", ") : "",
+  );
   formData.set("creator", rawCard.data?.creator || "");
   formData.set("character_version", rawCard.data?.character_version || "");
-  formData.set("talkativeness", String(rawCard.data?.extensions?.talkativeness ?? 0.5));
+  formData.set(
+    "talkativeness",
+    String(rawCard.data?.extensions?.talkativeness ?? 0.5),
+  );
   formData.set("fav", String(!!rawCard.data?.extensions?.fav));
   formData.set("world", rawCard.data?.extensions?.world || "");
-  formData.set("depth_prompt_prompt", rawCard.data?.extensions?.depth_prompt?.prompt || "");
-  formData.set("depth_prompt_depth", String(rawCard.data?.extensions?.depth_prompt?.depth ?? 4));
-  formData.set("depth_prompt_role", rawCard.data?.extensions?.depth_prompt?.role || "system");
+  formData.set(
+    "depth_prompt_prompt",
+    rawCard.data?.extensions?.depth_prompt?.prompt || "",
+  );
+  formData.set(
+    "depth_prompt_depth",
+    String(rawCard.data?.extensions?.depth_prompt?.depth ?? 4),
+  );
+  formData.set(
+    "depth_prompt_role",
+    rawCard.data?.extensions?.depth_prompt?.role || "system",
+  );
   formData.set("extensions", JSON.stringify(rawCard.data?.extensions || {}));
   formData.set("json_data", JSON.stringify(rawCard));
 
@@ -478,7 +545,10 @@ async function importUecCharacter(card) {
       "SeedVault: failed to load avatar from UEC, falling back to default avatar.",
       error,
     );
-    toastr.warning(t`Avatar import failed, using the default avatar instead.`, t`SeedVault`);
+    toastr.warning(
+      t`Avatar import failed, using the default avatar instead.`,
+      t`SeedVault`,
+    );
   }
 
   const response = await fetch("/api/characters/create", {
@@ -501,7 +571,10 @@ function buildWorldInfoFromUsc(card) {
   const payload = isPlainObject(card?.payload) ? card.payload : {};
   const stExt = getExtensionNamespace(card, "com.sillytavern.worldinfo");
 
-  if (isPlainObject(stExt.originalData) && isPlainObject(stExt.originalData.entries)) {
+  if (
+    isPlainObject(stExt.originalData) &&
+    isPlainObject(stExt.originalData.entries)
+  ) {
     return stExt.originalData;
   }
 
@@ -511,7 +584,9 @@ function buildWorldInfoFromUsc(card) {
 
   entries.forEach((entry, index) => {
     const entryId = String(entry.id ?? index);
-    const extra = isPlainObject(entryExtras[entryId]) ? entryExtras[entryId] : {};
+    const extra = isPlainObject(entryExtras[entryId])
+      ? entryExtras[entryId]
+      : {};
 
     output.entries[String(index)] = {
       uid: Number.isFinite(Number(entry.id)) ? Number(entry.id) : index,
@@ -574,7 +649,9 @@ async function importUscLorebook(card) {
 async function importUscSystemPrompt(card) {
   const payload = isPlainObject(card?.payload) ? card.payload : {};
   const stExt = getExtensionNamespace(card, "com.sillytavern.sysprompt");
-  const rawPreset = isPlainObject(stExt.rawPreset) ? structuredClone(stExt.rawPreset) : {};
+  const rawPreset = isPlainObject(stExt.rawPreset)
+    ? structuredClone(stExt.rawPreset)
+    : {};
   const name = payload.name || payload.id || `Imported Prompt ${Date.now()}`;
   const preset = {
     ...rawPreset,
@@ -631,7 +708,11 @@ async function exportCurrentCharacter() {
     ? await fetchCharacterAvatarDataUri(character.avatar)
     : null;
   const card = buildUecCharacterCard(character, avatarDataUri);
-  download(JSON.stringify(card, null, 2), `${slugify(card.payload.name)}.uec`, "application/json");
+  download(
+    JSON.stringify(card, null, 2),
+    `${slugify(card.payload.name)}.uec`,
+    "application/json",
+  );
 }
 
 async function exportSelectedLorebook() {
@@ -642,7 +723,11 @@ async function exportSelectedLorebook() {
 
   const worldInfo = await fetchLorebook(name);
   const card = buildUscLorebookCard(name, worldInfo);
-  download(JSON.stringify(card, null, 2), `${slugify(name)}.usc`, "application/json");
+  download(
+    JSON.stringify(card, null, 2),
+    `${slugify(name)}.usc`,
+    "application/json",
+  );
 }
 
 async function exportSelectedSystemPrompt() {
@@ -657,7 +742,11 @@ async function exportSelectedSystemPrompt() {
   }
 
   const card = buildUscSystemPromptCard(prompt);
-  download(JSON.stringify(card, null, 2), `${slugify(name)}.usc`, "application/json");
+  download(
+    JSON.stringify(card, null, 2),
+    `${slugify(name)}.usc`,
+    "application/json",
+  );
 }
 
 async function refreshCharacterState() {
@@ -678,7 +767,10 @@ async function refreshLorebookOptions(selectedName) {
   }
 
   const desired = selectedName || settings.lastLorebook;
-  if (desired && select.find(`option[value="${CSS.escape(desired)}"]`).length > 0) {
+  if (
+    desired &&
+    select.find(`option[value="${CSS.escape(desired)}"]`).length > 0
+  ) {
     select.val(desired);
   } else if (items[0]) {
     select.val(items[0].file_id || items[0].name);
@@ -785,7 +877,9 @@ jQuery(async () => {
   bindButton("#seedvault_export_character", exportCurrentCharacter);
   bindButton("#seedvault_refresh_lorebooks", () => refreshLorebookOptions());
   bindButton("#seedvault_export_lorebook", exportSelectedLorebook);
-  bindButton("#seedvault_refresh_sysprompts", () => refreshSystemPromptOptions());
+  bindButton("#seedvault_refresh_sysprompts", () =>
+    refreshSystemPromptOptions(),
+  );
   bindButton("#seedvault_export_sysprompt", exportSelectedSystemPrompt);
 
   $("#seedvault_lorebook_select").on("change", function () {
@@ -796,9 +890,12 @@ jQuery(async () => {
     getSettings().lastSystemPrompt = String($(this).val() || "");
   });
 
-  $("#seedvault_import_button").on("click", () => $("#seedvault_import_file").trigger("click"));
+  $("#seedvault_import_button").on("click", () =>
+    $("#seedvault_import_file").trigger("click"),
+  );
   $("#seedvault_import_file").on("change", async function (event) {
-    const file = event.target instanceof HTMLInputElement ? event.target.files?.[0] : null;
+    const file =
+      event.target instanceof HTMLInputElement ? event.target.files?.[0] : null;
     if (!file) {
       return;
     }
