@@ -1,0 +1,11 @@
+{
+    "display_name": "SeedVault",
+    "loading_order": 120,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "MegalithOfficial",
+    "version": "0.1.0",
+    "homePage": "https://github.com/LettuceAI/SeedVault"
+}
