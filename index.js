@@ -3,13 +3,21 @@ import { getRequestHeaders } from "../../../../script.js";
 import { getPresetManager } from "../../../preset-manager.js";
 import { system_prompts } from "../../../sysprompt.js";
 import { updateWorldInfoList } from "../../../world-info.js";
-import { download, urlContentToDataUri } from "../../../utils.js";
+import {
+  download,
+  getBase64Async,
+  getFileExtension,
+  saveBase64AsFile,
+  urlContentToDataUri,
+} from "../../../utils.js";
 import { t } from "../../../i18n.js";
 
 export { MODULE_NAME };
 
 const MODULE_NAME = "SeedVault";
 const SETTINGS_KEY = "seedvault";
+const BG_METADATA_KEY = "custom_background";
+const LIST_METADATA_KEY = "chat_backgrounds";
 const DEFAULT_SETTINGS = {
   lastLorebook: "",
   lastSystemPrompt: "",
@@ -76,6 +84,15 @@ function dataUriToInlineBase64Asset(dataUri) {
     mimeType: match[1] || "image/png",
     data: match[2],
   };
+}
+
+function cssUrlToPath(value) {
+  if (typeof value !== "string") {
+    return "";
+  }
+
+  const match = value.match(/^url\((['"]?)(.+?)\1\)$/i);
+  return match ? match[2] : value;
 }
 
 function buildCharacterDefinitions(data) {
@@ -149,6 +166,17 @@ async function fetchCharacterAvatarDataUri(avatarUrl) {
   );
 }
 
+async function fetchCurrentChatBackgroundDataUri() {
+  const context = getContext();
+  const backgroundUrl = cssUrlToPath(context.chatMetadata?.[BG_METADATA_KEY]);
+
+  if (!backgroundUrl) {
+    return null;
+  }
+
+  return await urlContentToDataUri(backgroundUrl);
+}
+
 async function fetchLorebookList() {
   return await fetchJson("/api/worldinfo/list");
 }
@@ -157,7 +185,11 @@ async function fetchLorebook(name) {
   return await fetchJson("/api/worldinfo/get", { name });
 }
 
-function buildUecCharacterCard(character, avatarDataUri) {
+function buildUecCharacterCard(
+  character,
+  avatarDataUri,
+  chatBackgroundDataUri,
+) {
   const rawCard = isPlainObject(character?.json_data)
     ? character.json_data
     : (() => {
@@ -181,6 +213,7 @@ function buildUecCharacterCard(character, avatarDataUri) {
       name: data.name || character.name || "Unnamed Character",
       description: data.description || character.description || "",
       avatar: dataUriToInlineBase64Asset(avatarDataUri) || null,
+      chatBackground: dataUriToInlineBase64Asset(chatBackgroundDataUri) || null,
       definitions: buildCharacterDefinitions({
         personality: data.personality || character.personality || "",
         first_mes: data.first_mes || character.first_mes || "",
@@ -562,9 +595,57 @@ async function importUecCharacter(card) {
     throw new Error(`Character import failed with ${response.status}`);
   }
 
-  await getContext().getCharacters();
+  const avatarId = await response.text();
+  const context = getContext();
+  await context.getCharacters();
+  const importedCharacterId = context.characters.findIndex(
+    (character) => character?.avatar === avatarId,
+  );
+
+  if (importedCharacterId >= 0) {
+    await context.selectCharacterById(importedCharacterId);
+    await applyImportedChatBackground(payload.chatBackground);
+  }
+
   await refreshCharacterState();
   toastr.success(t`Character imported from UEC.`, t`SeedVault`);
+}
+
+async function applyImportedChatBackground(chatBackground) {
+  const file = await avatarPayloadToFile(chatBackground, "chat-background");
+  if (!file) {
+    return;
+  }
+
+  const context = getContext();
+  if (!context.getCurrentChatId?.()) {
+    return;
+  }
+
+  const imageDataUri = await getBase64Async(file);
+  const base64Data = imageDataUri.split(",")[1];
+  const extension = getFileExtension(file);
+  const subFolder =
+    context.characters?.[context.characterId]?.name || "SeedVault";
+  const imagePath = await saveBase64AsFile(
+    base64Data,
+    subFolder,
+    `seedvault_bg_${Date.now()}`,
+    extension,
+  );
+  const cssUrl = `url("${encodeURI(imagePath)}")`;
+
+  const list = Array.isArray(context.chatMetadata?.[LIST_METADATA_KEY])
+    ? context.chatMetadata[LIST_METADATA_KEY]
+    : [];
+
+  if (!list.includes(imagePath)) {
+    list.push(imagePath);
+  }
+
+  context.chatMetadata[LIST_METADATA_KEY] = list;
+  context.chatMetadata[BG_METADATA_KEY] = cssUrl;
+  await context.saveMetadata();
 }
 
 function buildWorldInfoFromUsc(card) {
@@ -707,7 +788,12 @@ async function exportCurrentCharacter() {
   const avatarDataUri = character.avatar
     ? await fetchCharacterAvatarDataUri(character.avatar)
     : null;
-  const card = buildUecCharacterCard(character, avatarDataUri);
+  const chatBackgroundDataUri = await fetchCurrentChatBackgroundDataUri();
+  const card = buildUecCharacterCard(
+    character,
+    avatarDataUri,
+    chatBackgroundDataUri,
+  );
   download(
     JSON.stringify(card, null, 2),
     `${slugify(card.payload.name)}.uec`,
@@ -856,7 +942,7 @@ function createSettingsHtml() {
                     </div>
 
                     <div class="seedvault-note">Supported now: UEC <code>character</code>, USC <code>lorebook</code>, and USC <code>system_prompt_template</code>.</div>
-                    <input id="seedvault_import_file" type="file" accept=".uec,.usc,.json" hidden />
+                    <input id="seedvault_import_file" type="file" hidden />
                 </div>
             </div>
         </div>
